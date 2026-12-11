@@ -1,0 +1,137 @@
+# docker compose up -d --build   ->   http://localhost:8000
+# Chỉ gateway mở cổng. Các service gọi nhau bằng tên trong mạng nội bộ của compose.
+name: giaonhanh
+
+x-service: &service
+  restart: unless-stopped
+
+x-map-env: &map-env
+  MAP_PROVIDER: ${MAP_PROVIDER:-goong}
+  GOONG_API_KEY: ${GOONG_API_KEY:-}
+  GOOGLE_MAPS_API_KEY: ${GOOGLE_MAPS_API_KEY:-}
+
+services:
+  gateway:
+    <<: *service
+    build: ./gateway
+    ports:
+      - "${PORT:-8000}:80"
+    depends_on:
+      auth: { condition: service_healthy }
+      autocomplete: { condition: service_healthy }
+      geocoding: { condition: service_healthy }
+      map: { condition: service_healthy }
+      order: { condition: service_healthy }
+      promotion: { condition: service_healthy }
+      tracking: { condition: service_healthy }
+      dispatch: { condition: service_healthy }
+
+  auth:
+    <<: *service
+    build: { context: ., dockerfile: services/Dockerfile, args: { SERVICE: auth } }
+    environment:
+      DATABASE_URL: postgresql://auth_db:${AUTH_DB_PASSWORD:-auth_dev}@postgres:5432/auth_db
+      SEED_DEMO_USER: ${SEED_DEMO_USER:-true}
+      SESSION_TTL_HOURS: ${SESSION_TTL_HOURS:-72}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+    depends_on:
+      db-init: { condition: service_completed_successfully }
+
+  autocomplete:
+    <<: *service
+    build: { context: ., dockerfile: services/Dockerfile, args: { SERVICE: autocomplete } }
+    environment: *map-env
+
+  geocoding:
+    <<: *service
+    build: { context: ., dockerfile: services/Dockerfile, args: { SERVICE: geocoding } }
+    environment: *map-env
+
+  distance-matrix:
+    <<: *service
+    build: { context: ., dockerfile: services/Dockerfile, args: { SERVICE: distance-matrix } }
+    environment: *map-env
+
+  map:
+    <<: *service
+    build: { context: ., dockerfile: services/Dockerfile, args: { SERVICE: map } }
+    environment:
+      <<: *map-env
+      GOONG_MAPTILES_KEY: ${GOONG_MAPTILES_KEY:-}
+      GOOGLE_MAPTILES_KEY: ${GOOGLE_MAPTILES_KEY:-}
+
+  order:
+    <<: *service
+    build: { context: ., dockerfile: services/Dockerfile, args: { SERVICE: order } }
+    environment:
+      DATABASE_URL: postgresql://order_db:${ORDER_DB_PASSWORD:-order_dev}@postgres:5432/order_db
+    depends_on:
+      db-init: { condition: service_completed_successfully }
+      auth: { condition: service_healthy }
+      distance-matrix: { condition: service_healthy }
+      promotion: { condition: service_healthy }
+
+  promotion:
+    <<: *service
+    build: { context: ., dockerfile: services/Dockerfile, args: { SERVICE: promotion } }
+    environment:
+      DATABASE_URL: postgresql://promotion_db:${PROMOTION_DB_PASSWORD:-promotion_dev}@postgres:5432/promotion_db
+    depends_on:
+      db-init: { condition: service_completed_successfully }
+
+  tracking:
+    <<: *service
+    build: { context: ., dockerfile: services/Dockerfile, args: { SERVICE: tracking } }
+    environment:
+      DATABASE_URL: postgresql://tracking_db:${TRACKING_DB_PASSWORD:-tracking_dev}@postgres:5432/tracking_db
+    depends_on:
+      db-init: { condition: service_completed_successfully }
+      order: { condition: service_healthy }
+      map: { condition: service_healthy }
+
+  dispatch:
+    <<: *service
+    build: { context: ., dockerfile: services/Dockerfile, args: { SERVICE: dispatch } }
+    environment:
+      DATABASE_URL: postgresql://dispatch_db:${DISPATCH_DB_PASSWORD:-dispatch_dev}@postgres:5432/dispatch_db
+      SEED_DEMO_USER: ${SEED_DEMO_USER:-true}
+    depends_on:
+      db-init: { condition: service_completed_successfully }
+      auth: { condition: service_healthy }
+      order: { condition: service_healthy }
+      distance-matrix: { condition: service_healthy }
+      geocoding: { condition: service_healthy }
+
+  # Tạo database còn thiếu rồi thoát
+  db-init:
+    image: postgres:17-alpine
+    restart: "no"
+    entrypoint: ["sh", "/init.sh"]
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres_dev}
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:-auth_dev}
+      ORDER_DB_PASSWORD: ${ORDER_DB_PASSWORD:-order_dev}
+      PROMOTION_DB_PASSWORD: ${PROMOTION_DB_PASSWORD:-promotion_dev}
+      TRACKING_DB_PASSWORD: ${TRACKING_DB_PASSWORD:-tracking_dev}
+      DISPATCH_DB_PASSWORD: ${DISPATCH_DB_PASSWORD:-dispatch_dev}
+    volumes:
+      - ./db/init.sh:/init.sh:ro
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  postgres:
+    <<: *service
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres_dev}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      # -h 127.0.0.1: lúc khởi tạo lần đầu PostgreSQL chưa nghe TCP nên chưa tính là healthy
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  pgdata:

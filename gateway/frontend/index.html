@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sài Gòn Veyro — giao nhanh tại Sài Gòn</title>
+  <link rel="icon" type="image/png" href="/img/favicon.png">
+  <link rel="stylesheet" href="/vendor/maplibre/maplibre-gl.css">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main id="auth-view" class="auth" hidden>
+    <div class="auth-card">
+      <h1 class="auth-logo"><img src="/img/logo.png" alt="Sài Gòn Veyro — giao nhanh tại Sài Gòn"></h1>
+      <p class="muted">Gửi hàng nội thành, nhiều điểm trong một chuyến.</p>
+      <form id="auth-form">
+        <label id="full-name-row" hidden>Họ tên
+          <input name="full_name" maxlength="64" autocomplete="name">
+        </label>
+        <label id="role-row" hidden>Bạn là
+          <select name="role">
+            <option value="customer">Khách gửi hàng</option>
+            <option value="driver">Tài xế</option>
+          </select>
+        </label>
+        <div id="driver-rows" class="driver-rows" hidden>
+          <label>Loại xe
+            <select name="vehicle">
+              <option value="bike">Xe máy</option>
+              <option value="car">Ô tô</option>
+              <option value="truck">Xe tải</option>
+            </select>
+          </label>
+          <label>Số điện thoại
+            <input name="phone" type="tel" maxlength="20" autocomplete="tel">
+          </label>
+        </div>
+        <label>Tên đăng nhập
+          <input name="username" required minlength="3" maxlength="32" autocomplete="username">
+        </label>
+        <label>Mật khẩu
+          <input name="password" type="password" required maxlength="128">
+        </label>
+        <p id="auth-error" class="error" role="alert" hidden></p>
+        <button type="submit" class="primary"></button>
+      </form>
+      <p id="auth-switch" class="muted"></p>
+      <p class="muted"><small>Khách: <code>demo</code> / <code>demo123</code><br>Tài xế xe máy: <code>taixe</code> / <code>taixe123</code><br>Quản trị: <code>admin</code> / <code>admin123</code></small></p>
+    </div>
+  </main>
+
+  <div id="app-view" class="app" hidden>
+    <header class="topbar">
+      <span class="brand"><img class="mark" src="/img/mark.png" alt=""><span>Sài Gòn <em>Veyro</em></span></span>
+      <nav id="customer-nav" hidden>
+        <button type="button" data-tab="book" class="on">Đặt giao hàng</button>
+        <button type="button" data-tab="orders">Đơn của tôi</button>
+      </nav>
+      <nav id="driver-nav" hidden>
+        <button type="button" data-driver-tab="work" class="on">Nhận đơn</button>
+        <button type="button" data-driver-tab="history">Thu nhập</button>
+      </nav>
+      <nav id="admin-nav" hidden>
+        <button type="button" data-admin-tab="monitor" class="on">Theo dõi</button>
+        <button type="button" data-admin-tab="drivers">Tài xế</button>
+        <button type="button" data-admin-tab="dispatch">Nổ đơn</button>
+        <button type="button" data-admin-tab="vouchers">Voucher</button>
+      </nav>
+      <div class="user">
+        <span id="clock" class="clock" title="Đồng hồ giả lập" hidden><span data-icon="clock"></span><span id="clock-text"></span></span>
+        <span id="user-name"></span>
+        <button type="button" id="logout" class="secondary">Đăng xuất</button>
+      </div>
+    </header>
+
+    <aside class="panel">
+      <section id="book-panel" hidden>
+        <ol id="stops" class="stops"></ol>
+        <button type="button" id="add-drop" class="link">+ Thêm điểm giao (gom đơn)</button>
+        <label class="check"><input type="checkbox" id="optimize" checked> Tự sắp thứ tự giao ngắn nhất</label>
+        <h2>Loại xe</h2>
+        <div id="vehicles" class="vehicles"></div>
+        <p id="nearby-note" class="nearby" aria-live="polite" hidden></p>
+        <h2>Voucher</h2>
+        <div class="voucher-row">
+          <input id="voucher-code" maxlength="20" placeholder="Nhập mã giảm giá" aria-label="Mã giảm giá" autocomplete="off">
+          <button type="button" id="voucher-apply" class="secondary">Áp dụng</button>
+        </div>
+        <div id="voucher-list" class="chips"></div>
+        <p id="voucher-note" aria-live="polite" hidden></p>
+        <div id="summary" class="summary" aria-live="polite"></div>
+        <button type="button" id="submit-order" class="primary" disabled>Đặt giao</button>
+      </section>
+      <section id="orders-panel" hidden>
+        <ul id="order-list" class="orders"></ul>
+      </section>
+      <section id="work-panel" hidden>
+        <label class="check online"><input type="checkbox" id="online" checked> Đang bật nhận đơn</label>
+        <h2>Vị trí của bạn</h2>
+        <div class="stop-row">
+          <div class="combo">
+            <input id="location-input" class="address" type="text" role="combobox" autocomplete="off" spellcheck="false" placeholder="Bạn đang ở đâu?" aria-label="Vị trí của bạn">
+            <ul id="location-dropdown" class="dropdown" role="listbox" hidden></ul>
+          </div>
+          <button type="button" id="location-pick" class="icon" title="Chọn trên bản đồ" aria-label="Chọn trên bản đồ" data-icon="pin"></button>
+        </div>
+        <p id="location-note" class="muted"></p>
+        <div id="trip" hidden>
+          <h2 id="trip-title"></h2>
+          <div class="modes" role="group" aria-label="Cách tối ưu tuyến">
+            <button type="button" data-mode="distance" class="on">Ít tốn xăng (ngắn nhất)</button>
+            <button type="button" data-mode="time">Nhanh nhất</button>
+          </div>
+          <div id="trip-plan" aria-live="polite"></div>
+          <ul id="active-list" class="orders"></ul>
+        </div>
+        <h2 id="available-title"></h2>
+        <p id="matrix-note" class="matrix muted"></p>
+        <ul id="available-list" class="orders"></ul>
+      </section>
+      <section id="history-panel" hidden>
+        <div id="earnings" class="earnings"></div>
+        <ul id="review-list" class="orders reviews"></ul>
+        <ul id="history-list" class="orders"></ul>
+      </section>
+      <section id="clock-panel" class="clock-panel" hidden>
+        <h2>Đồng hồ giả lập</h2>
+        <div class="segments" role="group" aria-label="Tốc độ">
+          <button type="button" data-speed="0">Dừng</button>
+          <button type="button" data-speed="1">x1</button>
+          <button type="button" data-speed="10">x10</button>
+          <button type="button" data-speed="60">x60</button>
+          <button type="button" data-speed="300">x300</button>
+        </div>
+        <div class="segments" role="group" aria-label="Tua tới">
+          <button type="button" data-skip="5">Tua +5 phút</button>
+          <button type="button" data-skip="15">+15 phút</button>
+          <button type="button" data-skip="60">+1 giờ</button>
+        </div>
+        <label class="check"><input type="checkbox" id="clock-auto"> Tự xác nhận lấy/giao khi xe tới nơi</label>
+      </section>
+      <section id="monitor-panel" hidden>
+        <div id="stats" class="stats"></div>
+        <ul id="admin-order-list" class="orders"></ul>
+      </section>
+      <section id="drivers-panel" hidden>
+        <h2 class="first">Tạo nhanh tài xế để chạy thử</h2>
+        <form id="seed-form" class="voucher-form">
+          <label class="wide">Rải quanh địa chỉ
+            <span class="combo">
+              <input name="place" class="address" role="combobox" autocomplete="off" spellcheck="false" placeholder="Để trống = giữa bản đồ đang xem">
+              <ul id="seed-dropdown" class="dropdown" role="listbox" hidden></ul>
+            </span>
+          </label>
+          <label>Số tài xế<input name="count" type="number" min="1" max="20" value="10" required></label>
+          <label>Bán kính rải (km)<input name="spread_km" type="number" min="0.2" max="20" step="0.1" value="2" required></label>
+          <label>Loại xe<select name="vehicle"><option value="bike">Xe máy</option><option value="car">Ô tô</option><option value="truck">Xe tải</option></select></label>
+          <label>Khi được mời<select name="behavior"></select></label>
+          <button type="submit" class="primary wide">Tạo / dời tài xế mẫu</button>
+          <button type="button" id="seed-city" class="secondary wide">Rải khắp TP.HCM (73 tài xế, đủ 3 loại xe)</button>
+        </form>
+        <p class="muted"><small>Tài khoản <code>taixe01</code>, <code>taixe02</code>… mật khẩu <code>taixe123</code>. Tạo lại sẽ dời các tài xế này sang chỗ mới.</small></p>
+        <div class="list-head">
+          <h2 id="drivers-title">Đội tài xế</h2>
+          <button type="button" id="driver-add" class="secondary">+ Thêm tài xế</button>
+        </div>
+        <ul id="driver-list" class="orders"></ul>
+      </section>
+      <section id="dispatch-panel" hidden>
+        <h2 class="first">Cách chọn tài xế</h2>
+        <form id="dispatch-form" class="voucher-form">
+          <label class="check wide"><input type="checkbox" name="enabled"> Bật nổ đơn (tắt: tài xế nào cũng thấy mọi đơn)</label>
+          <p class="wide muted">Trọng số điểm (càng lớn càng được coi trọng)</p>
+          <label>Khoảng cách<input name="distance" type="number" min="0" max="100" required></label>
+          <label>Ít huỷ đơn<input name="cancel" type="number" min="0" max="100" required></label>
+          <label>Số sao<input name="rating" type="number" min="0" max="100" required></label>
+          <label>Giao thành công<input name="success" type="number" min="0" max="100" required></label>
+          <label>Công bằng (chờ lâu)<input name="fairness" type="number" min="0" max="100" required></label>
+          <label>Chờ bao lâu thì đủ (phút)<input name="fair_minutes" type="number" min="1" max="600" required></label>
+          <label>Bán kính tìm (km)<input name="radius_km" type="number" min="0.5" max="50" step="0.5" required></label>
+          <label>Không có ai thì nới tới (km)<input name="max_radius_km" type="number" min="0.5" max="80" step="0.5" required></label>
+          <label>Số người trong hàng đợi<input name="queue_size" type="number" min="1" max="10" required></label>
+          <label>Thời gian chờ bấm (giây)<input name="offer_seconds" type="number" min="5" max="600" required></label>
+          <label>Đơn tối đa khi được mời<input name="max_active" type="number" min="1" max="3" required></label>
+          <label class="wide">Tài xế giả lập bấm sau (giây)<input name="bot_seconds" type="number" min="0" max="60" required></label>
+          <button type="submit" class="primary wide">Lưu cài đặt</button>
+        </form>
+        <h2>Hàng đợi nổ đơn</h2>
+        <ul id="queue-list" class="orders"></ul>
+      </section>
+      <section id="voucher-panel" hidden>
+        <h2>Tạo voucher</h2>
+        <form id="voucher-form" class="voucher-form">
+          <label>Mã<input name="code" required minlength="3" maxlength="20" pattern="[A-Za-z0-9]+" placeholder="CHAOBAN"></label>
+          <label>Kiểu giảm<select name="kind"><option value="percent">Phần trăm (%)</option><option value="fixed">Số tiền (đ)</option></select></label>
+          <label>Mức giảm<input name="value" type="number" required min="1"></label>
+          <label>Giảm tối đa (đ)<input name="max_discount_vnd" type="number" min="0" placeholder="0 = không giới hạn"></label>
+          <label>Cước tối thiểu (đ)<input name="min_fee_vnd" type="number" min="0" placeholder="0"></label>
+          <label>Tổng số lượt<input name="usage_limit" type="number" min="0" placeholder="0 = không giới hạn"></label>
+          <label>Lượt mỗi khách<input name="per_user_limit" type="number" min="1" value="1"></label>
+          <label>Loại xe<select name="vehicle"><option value="">Mọi xe</option><option value="bike">Xe máy</option><option value="car">Ô tô</option><option value="truck">Xe tải</option></select></label>
+          <label>Hết hạn<input name="expires_on" type="date"></label>
+          <label class="wide">Mô tả<input name="description" maxlength="120"></label>
+          <button type="submit" class="primary wide">Tạo voucher</button>
+        </form>
+        <h2>Danh sách</h2>
+        <ul id="admin-voucher-list" class="orders"></ul>
+      </section>
+    </aside>
+
+    <div class="map-wrap">
+      <div id="map"></div>
+      <p id="map-hint" class="map-note top" hidden></p>
+      <p id="map-loading" class="map-note bottom" role="status" hidden>Đang tải chi tiết bản đồ…</p>
+      <p id="map-error" class="map-note bottom error" role="alert" hidden></p>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+  <script src="/vendor/maplibre/maplibre-gl.js"></script>
+  <script type="module" src="/js/main.js"></script>
+</body>
+</html>
